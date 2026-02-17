@@ -1,0 +1,88 @@
+# cloudbuild.yaml - Multi-environment version
+
+steps:
+  # Run tests
+  - name: 'python:3.11-slim'
+    id: 'run-tests'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        pip install -r requirements.txt
+        pip install pytest pytest-asyncio pytest-cov
+        python -m pytest tests/ -v --cov=app
+
+  # Build image
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'build-image'
+    args:
+      - 'build'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/ingestion-orchestrator:$COMMIT_SHA'
+      - '-t'
+      - 'gcr.io/$PROJECT_ID/ingestion-orchestrator:$BRANCH_NAME'
+      - '.'
+
+  # Push image
+  - name: 'gcr.io/cloud-builders/docker'
+    id: 'push-image'
+    args:
+      - 'push'
+      - '--all-tags'
+      - 'gcr.io/$PROJECT_ID/ingestion-orchestrator'
+
+  # Deploy to dev (always)
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-dev'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        gcloud run deploy ingestion-orchestrator-dev \
+          --image gcr.io/$PROJECT_ID/ingestion-orchestrator:$COMMIT_SHA \
+          --region us-central1 \
+          --platform managed \
+          --no-allow-unauthenticated \
+          --set-env-vars UPLOAD_BUCKET=tax-rulings-upload-dev,LOG_LEVEL=DEBUG
+
+  # Deploy to staging (only on main branch)
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-staging'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$BRANCH_NAME" = "main" ]; then
+          gcloud run deploy ingestion-orchestrator-staging \
+            --image gcr.io/$PROJECT_ID/ingestion-orchestrator:$COMMIT_SHA \
+            --region us-central1 \
+            --platform managed \
+            --no-allow-unauthenticated \
+            --set-env-vars UPLOAD_BUCKET=tax-rulings-upload-staging,LOG_LEVEL=INFO
+        else
+          echo "Skipping staging deployment (not main branch)"
+        fi
+
+  # Deploy to production (only on release tags)
+  - name: 'gcr.io/google.com/cloudsdktool/cloud-sdk'
+    id: 'deploy-production'
+    entrypoint: 'bash'
+    args:
+      - '-c'
+      - |
+        if [ "$TAG_NAME" != "" ]; then
+          gcloud run deploy ingestion-orchestrator \
+            --image gcr.io/$PROJECT_ID/ingestion-orchestrator:$COMMIT_SHA \
+            --region us-central1 \
+            --platform managed \
+            --no-allow-unauthenticated \
+            --set-env-vars UPLOAD_BUCKET=tax-rulings-upload,LOG_LEVEL=INFO
+        else
+          echo "Skipping production deployment (not a release tag)"
+        fi
+
+images:
+  - 'gcr.io/$PROJECT_ID/ingestion-orchestrator:$COMMIT_SHA'
+  - 'gcr.io/$PROJECT_ID/ingestion-orchestrator:$BRANCH_NAME'
+
+timeout: '1200s'
