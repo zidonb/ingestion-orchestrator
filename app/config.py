@@ -11,7 +11,7 @@ class Settings(BaseSettings):
     """Application settings loaded from environment variables"""
     
     # GCS Bucket Configuration
-    UPLOAD_BUCKET: str = "tax-rulings-upload"
+    UPLOAD_BUCKET: str = "ai-infra-project-485108-temp-data-a"
     COMPLETED_BUCKET: str = "tax-rulings-completed"
     FAILED_BUCKET: str = "tax-rulings-failed"
     
